@@ -30,10 +30,12 @@ button{font:inherit;color:inherit;cursor:pointer}
 .top{padding:calc(env(safe-area-inset-top) + 32px) 44px 8px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap}
 .brand h1{margin:0;font-size:34px;font-weight:750;letter-spacing:-.025em}
 .brand p{margin:6px 0 0;color:var(--muted);font-size:16px}
-.chips{display:flex;gap:8px;flex-wrap:wrap}
-.chip{height:40px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:var(--paper);font-size:15px;font-weight:600}
-.chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.back{display:flex;align-items:center;height:44px;padding:0 18px 0 14px;margin:0 0 14px;border-radius:999px;border:1px solid var(--line);background:var(--paper);font-size:16px;font-weight:650}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:22px;padding:20px 44px 32px}
+.grid.groups{grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:26px}
+.grid.groups .card-name{font-size:24px}
+.card-count{font-size:15px;font-weight:650;color:var(--accent);margin-top:4px}
+.grid-empty{grid-column:1/-1;color:var(--muted);text-align:center;margin:60px 0}
 .card{background:var(--paper);border-radius:var(--r);overflow:hidden;border:1px solid var(--line);text-align:left;padding:0;display:flex;flex-direction:column;transition:transform .15s}
 .card:active{transform:scale(.98)}
 .cover{position:relative;aspect-ratio:4/3;background:#E7E2D7;overflow:hidden}
@@ -107,7 +109,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .btn.sm{height:38px;padding:0 12px;font-size:14px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:650;color:var(--muted)}
-.f input,.f textarea,.spec-row input{width:100%;height:48px;border:1px solid var(--line);border-radius:10px;padding:0 14px;font:inherit;font-size:16px;color:var(--ink);background:#fff}
+.f input,.f textarea,.f select,.spec-row input{width:100%;height:48px;border:1px solid var(--line);border-radius:10px;padding:0 14px;font:inherit;font-size:16px;color:var(--ink);background:#fff}
 .f textarea{height:120px;padding:12px 14px;line-height:1.5;resize:vertical}
 .fields{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .fields .full{grid-column:1/-1}
@@ -119,6 +121,10 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:65
 .plist{display:flex;flex-direction:column}
 .prow{display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--line)}
 .prow:last-child{border-bottom:none}
+.gsec{border:1px solid var(--line);border-radius:12px;padding:4px 14px;margin-bottom:12px;background:#fff}
+.gsec>.prow:first-child .nm{font-size:17px}
+.prow.sub{padding-left:28px}
+.f select{-webkit-appearance:none;appearance:none;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2377736A' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 14px center}
 .prow .th{width:64px;height:48px;border-radius:8px;overflow:hidden;background:#E7E2D7;flex:0 0 auto}
 .prow .th img{width:100%;height:100%;object-fit:cover}
 .prow .nm{flex:1;min-width:0;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -157,13 +163,12 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:65
 
 <div id="home">
   <header class="top">
-    <div class="brand"><h1 id="shopTitle"></h1><p id="shopSub"></p></div>
-    <nav class="chips" id="chips"></nav>
+    <div class="brand"><button class="back" id="backBtn" hidden>‹ 처음으로</button><h1 id="shopTitle"></h1><p id="shopSub"></p></div>
   </header>
   <main class="grid" id="grid"></main>
   <div class="empty" id="empty" hidden>
     <b>아직 등록된 제품이 없어요</b>
-    오른쪽 아래 ⚙ 버튼으로 관리 모드에 들어가서<br>제품을 추가해 주세요. (처음 비밀번호 0000)
+    오른쪽 아래 ⚙ 버튼으로 관리 모드에 들어가서<br>대분류와 모델을 추가해 주세요. (처음 비밀번호 0000)
   </div>
   <footer class="foot"><span id="countLabel"></span><button class="gear" id="gearBtn" aria-label="관리 모드">⚙</button></footer>
 </div>
@@ -177,6 +182,7 @@ label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:65
 <div class="toast" id="toast" hidden></div>
 
 <input type="file" id="mediaInput" accept="image/*,video/*" multiple hidden>
+<input type="file" id="coverInput" accept="image/*" hidden>
 <input type="file" id="importInput" hidden>
 
 <script>
@@ -188,9 +194,10 @@ const DB_NAME = 'catalog-db';
 let db;
 function openDB(){
   return new Promise((res, rej) => {
-    const r = indexedDB.open(DB_NAME, 1);
+    const r = indexedDB.open(DB_NAME, 2);   // v2: 대분류(groups) 추가
     r.onupgradeneeded = () => {
       const d = r.result;
+      if (!d.objectStoreNames.contains('groups')) d.createObjectStore('groups', {keyPath:'id'});
       if (!d.objectStoreNames.contains('products')) d.createObjectStore('products', {keyPath:'id'});
       if (!d.objectStoreNames.contains('media')) d.createObjectStore('media', {keyPath:'id'});
       if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
@@ -209,7 +216,8 @@ const dbClear = s => wrap(store(s,'readwrite').clear());
 
 /* ========================================================= 상태 */
 const DEFAULT_SETTINGS = {title:'제품 카탈로그', subtitle:'', showPrice:true, pin:'0000'};
-const S = {settings:{...DEFAULT_SETTINGS}, products:[], cat:'전체', thumbs:new Map()};
+// groups: 대분류 (예: 고소작업차, SS기) / products: 모델. 모델은 groupId로 대분류에 속함
+const S = {settings:{...DEFAULT_SETTINGS}, groups:[], products:[], group:null, thumbs:new Map()};
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
@@ -224,13 +232,32 @@ function busy(on, text='처리 중…'){ $('busy').hidden = !on; $('busyText').t
 async function load(){
   const saved = await dbGet('kv', 'settings');
   S.settings = {...DEFAULT_SETTINGS, ...(saved || {})};
+  S.groups = (await dbAll('groups')).sort((a,b) => a.order - b.order);
   S.products = (await dbAll('products')).sort((a,b) => a.order - b.order);
+  await migrateGroups();
   // 표지 썸네일 URL 다시 만들기
   S.thumbs.forEach(u => URL.revokeObjectURL(u)); S.thumbs.clear();
   for (const p of S.products){
     for (const mid of p.media.slice(0,1)) await thumbURL(mid);
   }
+  for (const g of S.groups) if (g.cover) await thumbURL(g.cover);
 }
+// 대분류가 없는 모델(예전 버전 데이터·예전 백업)은 '분류' 글자대로 대분류를 만들어 넣음
+async function migrateGroups(){
+  const ids = new Set(S.groups.map(g => g.id));
+  const orphans = S.products.filter(p => !ids.has(p.groupId));
+  for (const p of orphans){
+    const name = (p.category || '').trim() || '기타';
+    let g = S.groups.find(x => x.name === name);
+    if (!g){
+      g = {id:uid(), name, summary:'', cover:null, order:S.groups.length ? Math.max(...S.groups.map(x => x.order)) + 1 : 0};
+      await dbPut('groups', g); S.groups.push(g);
+    }
+    p.groupId = g.id; await dbPut('products', p);
+  }
+}
+const groupProducts = gid => S.products.filter(p => p.groupId === gid);
+const groupCover = g => g.cover ? S.thumbs.get(g.cover) : (groupProducts(g.id).find(p => p.media[0]) ? S.thumbs.get(groupProducts(g.id).find(p => p.media[0]).media[0]) : null);
 async function thumbURL(mid){
   if (S.thumbs.has(mid)) return S.thumbs.get(mid);
   const m = await dbGet('media', mid);
@@ -245,29 +272,41 @@ const saveSettings = () => dbPut('kv', S.settings, 'settings');
 /* =========================================================
    손님용 홈 화면
    ========================================================= */
-function categories(){
-  const set = [];
-  S.products.forEach(p => { const c = (p.category||'').trim(); if (c && !set.includes(c)) set.push(c); });
-  return set;
-}
-function visibleProducts(){
-  return S.cat === '전체' ? S.products : S.products.filter(p => (p.category||'').trim() === S.cat);
-}
+const visibleProducts = () => S.group ? groupProducts(S.group) : [];
 function renderHome(){
-  $('shopTitle').textContent = S.settings.title || '제품 카탈로그';
-  $('shopSub').textContent = S.settings.subtitle || '';
-  $('shopSub').hidden = !S.settings.subtitle;
+  const g = S.group ? S.groups.find(x => x.id === S.group) : null;
+  if (!g) S.group = null;
+  const title = g ? g.name : (S.settings.title || '제품 카탈로그');
+  const sub = g ? g.summary : S.settings.subtitle;
+  $('shopTitle').textContent = title;
+  $('shopSub').textContent = sub || '';
+  $('shopSub').hidden = !sub;
+  $('backBtn').hidden = !g;
   document.title = S.settings.title || '제품 카탈로그';
+  $('grid').classList.toggle('groups', !g);
 
-  const cats = categories();
-  if (!cats.includes(S.cat)) S.cat = '전체';
-  $('chips').innerHTML = cats.length >= 2
-    ? ['전체', ...cats].map(c => `<button class="chip ${c===S.cat?'on':''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')
-    : '';
+  if (!g){
+    // 첫 화면: 대분류 카드
+    $('empty').hidden = S.groups.length > 0;
+    $('countLabel').textContent = S.groups.length ? `대분류 ${S.groups.length}개` : '';
+    $('grid').innerHTML = S.groups.map(x => {
+      const cover = groupCover(x), n = groupProducts(x.id).length;
+      return `<button class="card" data-gid="${x.id}">
+        <div class="cover">${cover ? `<img src="${cover}" alt="">` : '<div class="noimg">사진 없음</div>'}</div>
+        <div class="card-body">
+          <div class="card-name">${esc(x.name)}</div>
+          ${x.summary ? `<div class="card-sum">${esc(x.summary)}</div>` : ''}
+          <div class="card-count">모델 ${n}개 ›</div>
+        </div></button>`;
+    }).join('');
+    return;
+  }
 
+  // 대분류 안: 모델 카드
   const list = visibleProducts();
-  $('empty').hidden = S.products.length > 0;
-  $('countLabel').textContent = S.products.length ? `제품 ${list.length}개` : '';
+  $('empty').hidden = true;
+  $('countLabel').textContent = `모델 ${list.length}개`;
+  if (!list.length){ $('grid').innerHTML = '<p class="grid-empty">이 대분류에는 아직 모델이 없어요.</p>'; return; }
   $('grid').innerHTML = list.map(p => {
     const cover = p.media[0] ? S.thumbs.get(p.media[0]) : null;
     const nV = p.mediaTypes ? p.mediaTypes.filter(t => t==='video').length : 0;
@@ -277,20 +316,19 @@ function renderHome(){
     return `<button class="card" data-id="${p.id}">
       <div class="cover">${cover ? `<img src="${cover}" alt="">` : '<div class="noimg">사진 없음</div>'}${badge}</div>
       <div class="card-body">
-        ${p.category ? `<div class="card-cat">${esc(p.category)}</div>` : ''}
         <div class="card-name">${esc(p.name)}</div>
         ${p.summary ? `<div class="card-sum">${esc(p.summary)}</div>` : ''}
         ${S.settings.showPrice && p.price ? `<div class="card-price">${esc(p.price)}</div>` : ''}
       </div></button>`;
   }).join('');
 }
-$('chips').addEventListener('click', e => {
-  const b = e.target.closest('.chip'); if (!b) return;
-  S.cat = b.dataset.cat; renderHome();
-});
 $('grid').addEventListener('click', e => {
-  const c = e.target.closest('.card'); if (c) openDetail(c.dataset.id);
+  const c = e.target.closest('.card'); if (!c) return;
+  if (c.dataset.gid){ S.group = c.dataset.gid; renderHome(); window.scrollTo(0,0); }
+  else openDetail(c.dataset.id);
 });
+function goRoot(){ S.group = null; renderHome(); window.scrollTo(0,0); }
+$('backBtn').onclick = goRoot;
 
 /* =========================================================
    제품 상세 화면 (사진·영상 넘겨보기)
@@ -330,7 +368,7 @@ async function openDetail(pid){
       ${D.items.length > 1 ? `<div class="strip" id="strip">${D.items.map((it,i) => `<button data-i="${i}" class="${i===0?'on':''}">${it.th?`<img src="${it.th}" alt="">`:''}${it.type==='video'?'<span class="play">▶</span>':''}</button>`).join('')}</div>` : '<div style="height:24px"></div>'}
     </div>
     <div class="d-info">
-      ${p.category ? `<div class="d-cat">${esc(p.category)}</div>` : ''}
+      ${(() => { const g = S.groups.find(x => x.id === p.groupId); return g ? `<div class="d-cat">${esc(g.name)}</div>` : ''; })()}
       <h2 class="d-name">${esc(p.name)}</h2>
       ${S.settings.showPrice && p.price ? `<div class="d-price">${esc(p.price)}</div>` : ''}
       ${p.summary ? `<p class="d-sum">${esc(p.summary)}</p>` : ''}
@@ -458,20 +496,33 @@ async function openAdmin(){
     <div class="sheet-body">
       <div class="box">
         <div class="row" style="justify-content:space-between;margin-bottom:10px">
-          <h3 style="margin:0">제품 (${S.products.length}개)</h3>
-          <button class="btn primary" id="aAdd">+ 제품 추가</button>
+          <h3 style="margin:0">대분류·모델</h3>
+          <button class="btn primary" id="aAddG">+ 대분류 추가</button>
         </div>
-        <div class="plist">${S.products.map((p,i) => {
-          const c = p.media[0] ? S.thumbs.get(p.media[0]) : null;
-          return `<div class="prow">
-            <div class="th">${c?`<img src="${c}" alt="">`:''}</div>
-            <div class="nm">${esc(p.name)}<small>${esc(p.category||'분류 없음')} · 사진·영상 ${p.media.length}개</small></div>
-            <button class="btn sm" data-up="${i}" ${i===0?'disabled':''}>↑</button>
-            <button class="btn sm" data-down="${i}" ${i===S.products.length-1?'disabled':''}>↓</button>
-            <button class="btn sm" data-edit="${p.id}">수정</button>
+        <div class="plist">${S.groups.map((g,gi) => {
+          const ms = groupProducts(g.id), c = groupCover(g);
+          return `<div class="gsec">
+            <div class="prow">
+              <div class="th">${c?`<img src="${c}" alt="">`:''}</div>
+              <div class="nm">${esc(g.name)}<small>대분류 · 모델 ${ms.length}개</small></div>
+              <button class="btn sm" data-gup="${gi}" ${gi===0?'disabled':''}>↑</button>
+              <button class="btn sm" data-gdown="${gi}" ${gi===S.groups.length-1?'disabled':''}>↓</button>
+              <button class="btn sm" data-gedit="${g.id}">수정</button>
+            </div>
+            ${ms.map((p,i) => {
+              const t = p.media[0] ? S.thumbs.get(p.media[0]) : null;
+              return `<div class="prow sub">
+                <div class="th">${t?`<img src="${t}" alt="">`:''}</div>
+                <div class="nm">${esc(p.name)}<small>사진·영상 ${p.media.length}개</small></div>
+                <button class="btn sm" data-up="${p.id}" ${i===0?'disabled':''}>↑</button>
+                <button class="btn sm" data-down="${p.id}" ${i===ms.length-1?'disabled':''}>↓</button>
+                <button class="btn sm" data-edit="${p.id}">수정</button>
+              </div>`;
+            }).join('')}
+            <div class="prow sub"><button class="btn sm" data-addm="${g.id}">+ ${esc(g.name)}에 모델 추가</button></div>
           </div>`;
-        }).join('') || '<p class="hint">아직 제품이 없어요.</p>'}</div>
-        ${S.products.length ? '' : '<div class="row" style="margin-top:12px"><button class="btn" id="aDemo">예시 제품으로 미리보기</button></div>'}
+        }).join('') || '<p class="hint">아직 대분류가 없어요. 먼저 대분류(예: 고소작업차)를 추가한 뒤 그 안에 모델을 넣어 주세요.</p>'}</div>
+        ${S.groups.length ? '' : '<div class="row" style="margin-top:12px"><button class="btn" id="aDemo">예시로 미리보기</button></div>'}
       </div>
 
       <div class="box">
@@ -510,17 +561,27 @@ async function openAdmin(){
     el.hidden = true; el.innerHTML = '';
     renderHome();
   };
-  $('aAdd').onclick = () => openEditor(null);
-  if ($('aDemo')) $('aDemo').onclick = async () => { busy(true,'예시 제품 만드는 중…'); await seedDemo(); await load(); busy(false); openAdmin(); renderHome(); };
+  $('aAddG').onclick = () => openGroupEditor(null);
+  if ($('aDemo')) $('aDemo').onclick = async () => { busy(true,'예시 만드는 중…'); await seedDemo(); await load(); busy(false); openAdmin(); renderHome(); };
   el.querySelector('.plist').onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.edit) return openEditor(b.dataset.edit);
-    const i = b.dataset.up !== undefined ? +b.dataset.up : b.dataset.down !== undefined ? +b.dataset.down : null;
-    if (i === null) return;
-    const j = b.dataset.up !== undefined ? i-1 : i+1;
-    const a = S.products[i], c = S.products[j];
+    const d = b.dataset;
+    if (d.edit) return openEditor(d.edit);
+    if (d.gedit) return openGroupEditor(d.gedit);
+    if (d.addm) return openEditor(null, d.addm);
+    // 순서 바꾸기: 옆 항목과 order 값을 맞바꿈
+    let list, store, i, j;
+    if (d.gup !== undefined || d.gdown !== undefined){
+      list = S.groups; store = 'groups';
+      i = d.gup !== undefined ? +d.gup : +d.gdown; j = d.gup !== undefined ? i-1 : i+1;
+    } else if (d.up || d.down){
+      const p = S.products.find(x => x.id === (d.up || d.down));
+      list = groupProducts(p.groupId); store = 'products';
+      i = list.indexOf(p); j = d.up ? i-1 : i+1;
+    } else return;
+    const a = list[i], c = list[j]; if (!a || !c) return;
     [a.order, c.order] = [c.order, a.order];
-    await dbPut('products', a); await dbPut('products', c);
+    await dbPut(store, a); await dbPut(store, c);
     await load(); renderHome(); openAdmin();
   };
   $('sPinSave').onclick = async () => {
@@ -536,12 +597,13 @@ async function openAdmin(){
    제품 추가·수정 화면
    ========================================================= */
 let E = null;
-async function openEditor(pid){
+async function openEditor(pid, gid){
   const p = pid ? S.products.find(x => x.id === pid) : null;
   E = {
     id: p ? p.id : uid(), isNew: !p,
     order: p ? p.order : (S.products.length ? Math.max(...S.products.map(x=>x.order)) + 1 : 0),
-    name: p?.name||'', category: p?.category||'', price: p?.price||'', summary: p?.summary||'', description: p?.description||'',
+    groupId: p ? p.groupId : gid,
+    name: p?.name||'', price: p?.price||'', summary: p?.summary||'', description: p?.description||'',
     specs: p?.specs?.length ? p.specs.map(s => ({...s})) : [{k:'',v:''}],
     media: [], removed: [], urls: []
   };
@@ -556,26 +618,25 @@ async function openEditor(pid){
 }
 function readEditorFields(){
   if (!E) return;
-  ['name','category','price','summary','description'].forEach(k => { const f = $('e_'+k); if (f) E[k] = f.value; });
+  ['name','price','summary','description'].forEach(k => { const f = $('e_'+k); if (f) E[k] = f.value; });
+  if ($('e_group')) E.groupId = $('e_group').value;
   const rows = [...document.querySelectorAll('#specRows .spec-row')];
   if (rows.length) E.specs = rows.map(r => ({k:r.children[0].value, v:r.children[1].value}));
 }
 function renderEditor(){
-  const cats = categories();
   const el = $('editor');
   el.innerHTML = `
-    <div class="sheet-head"><button class="btn" id="eCancel">취소</button><h2>${E.isNew?'제품 추가':'제품 수정'}</h2><button class="btn primary" id="eSave">저장</button></div>
+    <div class="sheet-head"><button class="btn" id="eCancel">취소</button><h2>${E.isNew?'모델 추가':'모델 수정'}</h2><button class="btn primary" id="eSave">저장</button></div>
     <div class="sheet-body">
       <div class="box">
         <h3>기본 정보</h3>
         <div class="fields">
-          <label class="f full">제품 이름 *<input id="e_name" value="${esc(E.name)}"></label>
-          <label class="f">분류 (선택)<input id="e_category" list="catList" value="${esc(E.category)}" placeholder="예: 신제품"></label>
+          <label class="f full">모델 이름 *<input id="e_name" value="${esc(E.name)}"></label>
+          <label class="f">대분류<select id="e_group">${S.groups.map(g => `<option value="${g.id}" ${g.id===E.groupId?'selected':''}>${esc(g.name)}</option>`).join('')}</select></label>
           <label class="f">가격 (선택)<input id="e_price" value="${esc(E.price)}" placeholder="예: 1,200,000원 / 문의"></label>
           <label class="f full">한 줄 소개<input id="e_summary" value="${esc(E.summary)}"></label>
           <label class="f full">자세한 설명<textarea id="e_description">${esc(E.description)}</textarea></label>
         </div>
-        <datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
       </div>
 
       <div class="box">
@@ -598,7 +659,7 @@ function renderEditor(){
         <button class="btn sm" id="sAdd">+ 항목 추가</button>
       </div>
 
-      ${E.isNew ? '' : '<div class="row"><button class="btn danger" id="eDelete">이 제품 삭제</button></div>'}
+      ${E.isNew ? '' : '<div class="row"><button class="btn danger" id="eDelete">이 모델 삭제</button></div>'}
     </div>`;
 
   $('eCancel').onclick = closeEditor;
@@ -618,7 +679,7 @@ function renderEditor(){
     renderEditor();
   };
   if ($('eDelete')) $('eDelete').onclick = async () => {
-    if (!confirm('이 제품과 사진·영상을 모두 삭제할까요? 되돌릴 수 없어요.')) return;
+    if (!confirm('이 모델과 사진·영상을 모두 삭제할까요? 되돌릴 수 없어요.')) return;
     const p = S.products.find(x => x.id === E.id);
     for (const mid of p.media) await dbDel('media', mid);
     await dbDel('products', E.id);
@@ -631,13 +692,14 @@ function closeEditor(){
 }
 async function saveEditor(){
   readEditorFields();
-  if (!E.name.trim()) return toast('제품 이름을 적어 주세요');
+  if (!E.name.trim()) return toast('모델 이름을 적어 주세요');
+  if (!S.groups.some(g => g.id === E.groupId)) return toast('대분류를 골라 주세요');
   busy(true, '저장 중…');
   try {
     for (const m of E.media) if (m.rec) await dbPut('media', m.rec);
     for (const id of E.removed) await dbDel('media', id);
     const product = {
-      id:E.id, order:E.order, name:E.name.trim(), category:E.category.trim(), price:E.price.trim(),
+      id:E.id, order:E.order, groupId:E.groupId, name:E.name.trim(), price:E.price.trim(),
       summary:E.summary.trim(), description:E.description.trim(),
       specs:E.specs.filter(s => s.k.trim() || s.v.trim()).map(s => ({k:s.k.trim(), v:s.v.trim()})),
       media:E.media.map(m => m.id), mediaTypes:E.media.map(m => m.type), updatedAt:Date.now()
@@ -648,6 +710,96 @@ async function saveEditor(){
   } catch(err){
     console.error(err);
     toast('저장에 실패했어요. 저장 공간이 부족할 수 있어요.', 4000);
+  } finally { busy(false); }
+}
+
+/* =========================================================
+   대분류 추가·수정 화면 (이름, 한 줄 소개, 대표 사진)
+   ========================================================= */
+let G = null;
+async function openGroupEditor(gid){
+  const g = gid ? S.groups.find(x => x.id === gid) : null;
+  G = {
+    id: g ? g.id : uid(), isNew: !g,
+    order: g ? g.order : (S.groups.length ? Math.max(...S.groups.map(x => x.order)) + 1 : 0),
+    name: g?.name || '', summary: g?.summary || '',
+    cover: g?.cover || null, newCover: null, removeCover: false, url: null, urls: []
+  };
+  if (G.cover){
+    const m = await dbGet('media', G.cover);
+    const src = m && (m.thumb || m.blob);
+    if (src){ G.url = URL.createObjectURL(src); G.urls.push(G.url); }
+  }
+  renderGroupEditor();
+  $('editor').hidden = false; $('editor').scrollTop = 0;
+}
+function readGroupFields(){ G.name = $('g_name').value; G.summary = $('g_summary').value; }
+function renderGroupEditor(){
+  const hasCover = G.newCover || (G.cover && !G.removeCover);
+  const nModels = G.isNew ? 0 : groupProducts(G.id).length;
+  $('editor').innerHTML = `
+    <div class="sheet-head"><button class="btn" id="gCancel">취소</button><h2>${G.isNew?'대분류 추가':'대분류 수정'}</h2><button class="btn primary" id="gSave">저장</button></div>
+    <div class="sheet-body">
+      <div class="box">
+        <h3>기본 정보</h3>
+        <div class="fields">
+          <label class="f full">대분류 이름 *<input id="g_name" value="${esc(G.name)}" placeholder="예: 고소작업차"></label>
+          <label class="f full">한 줄 소개 (선택)<input id="g_summary" value="${esc(G.summary)}"></label>
+        </div>
+      </div>
+      <div class="box">
+        <h3>대표 사진</h3>
+        <div class="mgrid">
+          ${hasCover && G.url ? `<div class="mtile"><img src="${G.url}" alt=""></div>` : ''}
+          <button class="madd" id="gPick">${hasCover ? '사진 바꾸기' : '+ 사진 고르기'}</button>
+        </div>
+        ${hasCover ? '<div class="row" style="margin-top:10px"><button class="btn sm" id="gRemove">사진 빼기</button></div>' : ''}
+        <p class="hint">첫 화면 카드에 보이는 사진이에요. 비워두면 이 대분류의 첫 모델 사진이 대신 보여요.</p>
+      </div>
+      ${G.isNew ? '' : `<div class="row"><button class="btn danger" id="gDelete">이 대분류 삭제</button></div>
+        ${nModels ? `<p class="hint" style="margin:0">모델이 ${nModels}개 들어 있어서 지금은 삭제할 수 없어요. 모델을 먼저 다른 대분류로 옮기거나 지워 주세요.</p>` : ''}`}
+    </div>`;
+  $('gCancel').onclick = closeGroupEditor;
+  $('gSave').onclick = saveGroupEditor;
+  $('gPick').onclick = () => { readGroupFields(); $('coverInput').click(); };
+  if ($('gRemove')) $('gRemove').onclick = () => { readGroupFields(); G.newCover = null; G.removeCover = true; G.url = null; renderGroupEditor(); };
+  if ($('gDelete')) $('gDelete').onclick = async () => {
+    if (groupProducts(G.id).length) return toast('모델을 먼저 옮기거나 지워 주세요', 3000);
+    if (!confirm('이 대분류를 삭제할까요?')) return;
+    if (G.cover) await dbDel('media', G.cover);
+    await dbDel('groups', G.id);
+    closeGroupEditor(); await load(); renderHome(); openAdmin(); toast('삭제했어요');
+  };
+}
+function closeGroupEditor(){
+  if (G) G.urls.forEach(u => URL.revokeObjectURL(u));
+  G = null; $('editor').hidden = true; $('editor').innerHTML = '';
+}
+$('coverInput').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f || !G) return;
+  busy(true, '사진 불러오는 중…');
+  try {
+    const rec = await processImage(f);
+    G.newCover = rec; G.removeCover = false;
+    G.url = URL.createObjectURL(rec.thumb); G.urls.push(G.url);
+  } catch(err){ console.error(err); toast(`'${f.name}'을(를) 열 수 없었어요`, 3500); }
+  busy(false); renderGroupEditor();
+};
+async function saveGroupEditor(){
+  readGroupFields();
+  if (!G.name.trim()) return toast('대분류 이름을 적어 주세요');
+  busy(true, '저장 중…');
+  try {
+    let cover = G.cover;
+    if (G.newCover){ await dbPut('media', G.newCover); cover = G.newCover.id; }
+    else if (G.removeCover) cover = null;
+    await dbPut('groups', {id:G.id, order:G.order, name:G.name.trim(), summary:G.summary.trim(), cover, updatedAt:Date.now()});
+    if (G.cover && G.cover !== cover) await dbDel('media', G.cover);
+    try { if (navigator.storage?.persist) await navigator.storage.persist(); } catch(e){}
+    closeGroupEditor(); await load(); renderHome(); openAdmin(); toast('저장했어요');
+  } catch(err){
+    console.error(err); toast('저장에 실패했어요. 저장 공간이 부족할 수 있어요.', 4000);
   } finally { busy(false); }
 }
 
@@ -722,10 +874,10 @@ function videoThumb(file){
    구조: "CATALOG1" + [머리말 길이 4바이트] + [머리말 JSON] + [파일들을 순서대로]
    ========================================================= */
 async function buildBackup(){
-  const products = await dbAll('products'), media = await dbAll('media');
+  const groups = await dbAll('groups'), products = await dbAll('products'), media = await dbAll('media');
   const meta = media.map(m => ({id:m.id, type:m.type, mime:m.mime, size:m.blob.size, thumbSize:m.thumb ? m.thumb.size : 0}));
   const enc = new TextEncoder();
-  const header = enc.encode(JSON.stringify({v:1, created:new Date().toISOString(), settings:S.settings, products, media:meta}));
+  const header = enc.encode(JSON.stringify({v:2, created:new Date().toISOString(), settings:S.settings, groups, products, media:meta}));
   const len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, header.length);
   const parts = [enc.encode('CATALOG1'), len, header];
   media.forEach(m => { parts.push(m.blob); if (m.thumb) parts.push(m.thumb); });
@@ -795,12 +947,16 @@ async function importBackup(f, progress){
     throw new Error('저장 공간이 부족하거나 파일을 읽지 못했어요');
   }
 
-  // ③ 제품 목록·설정을 한 번에 바꾸고, 백업에 없는 옛 사진·영상 정리
+  // ③ 대분류·모델 목록·설정을 한 번에 바꾸고, 백업에 없는 옛 사진·영상 정리
+  //    (예전 백업엔 대분류가 없음 → load()가 '분류' 글자로 대분류를 만들어 줌)
   const keep = new Set(hdr.media.map(m => m.id));
   const settings = {...DEFAULT_SETTINGS, ...hdr.settings};
   await new Promise((res, rej) => {
-    const tx = db.transaction(['products','media','kv'], 'readwrite');
+    const tx = db.transaction(['groups','products','media','kv'], 'readwrite');
     tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('저장 실패'));
+    const gs = tx.objectStore('groups');
+    gs.clear();
+    (hdr.groups || []).forEach(g => gs.put(g));
     const ps = tx.objectStore('products');
     ps.clear();
     hdr.products.forEach(p => ps.put(p));
@@ -815,31 +971,43 @@ async function importBackup(f, progress){
 /* =========================================================
    예시 제품 (미리보기용)
    ========================================================= */
+async function demoImage(c1, c2, title, sub){
+  const c = document.createElement('canvas'); c.width = 1600; c.height = 1200;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0,0,1600,1200); g.addColorStop(0, c1); g.addColorStop(1, c2);
+  x.fillStyle = g; x.fillRect(0,0,1600,1200);
+  x.fillStyle = 'rgba(255,255,255,.18)'; x.beginPath(); x.arc(1100, 520, 340, 0, Math.PI*2); x.fill();
+  x.fillStyle = 'rgba(255,255,255,.92)'; x.font = '600 84px -apple-system, sans-serif'; x.fillText(title, 110, 1040);
+  x.font = '500 44px -apple-system, sans-serif'; x.fillText(sub, 114, 1110);
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .85));
+  const rec = await processImage(blob);
+  await dbPut('media', rec);
+  return rec.id;
+}
+// 예시: 대분류 2개(이름만 예시), 모델은 '예시 모델'. 실제 사양 아님
 async function seedDemo(){
-  const colors = [['#C9B79C','#8A7558'],['#9FB3A3','#4F6B57'],['#B9C2CF','#5E6E85'],['#D8B4A0','#9A6249'],['#C8C3B8','#6E6A61'],['#A9B9A0','#5C7351']];
-  const names = ['예시 제품 A','예시 제품 B','예시 제품 C','예시 제품 D','예시 제품 E','예시 제품 F'];
-  const cats = ['기본형','기본형','고급형','고급형','신제품','신제품'];
-  for (let i = 0; i < names.length; i++){
-    const media = [];
-    for (let k = 0; k < (i===0?3:2); k++){
-      const c = document.createElement('canvas'); c.width = 1600; c.height = 1200;
-      const x = c.getContext('2d');
-      const g = x.createLinearGradient(0,0,1600,1200); g.addColorStop(0, colors[i][0]); g.addColorStop(1, colors[i][1]);
-      x.fillStyle = g; x.fillRect(0,0,1600,1200);
-      x.fillStyle = 'rgba(255,255,255,.18)'; x.beginPath(); x.arc(1100+k*80, 520, 340, 0, Math.PI*2); x.fill();
-      x.fillStyle = 'rgba(255,255,255,.92)'; x.font = '600 84px -apple-system, sans-serif'; x.fillText(names[i], 110, 1040);
-      x.font = '500 44px -apple-system, sans-serif'; x.fillText(`사진 ${k+1}`, 114, 1110);
-      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .85));
-      const rec = await processImage(blob);
-      await dbPut('media', rec); media.push(rec.id);
+  const demo = [
+    {name:'고소작업차', summary:'예시 대분류예요. 한 줄 소개가 여기에 들어가요.', colors:['#9FB3A3','#4F6B57'], models:3},
+    {name:'SS기', summary:'예시 대분류예요. 한 줄 소개가 여기에 들어가요.', colors:['#B9C2CF','#5E6E85'], models:2},
+  ];
+  let order = 0;
+  for (let gi = 0; gi < demo.length; gi++){
+    const d = demo[gi];
+    const gid = uid();
+    const cover = await demoImage(d.colors[0], d.colors[1], d.name, '대표 사진');
+    await dbPut('groups', {id:gid, order:gi, name:d.name, summary:d.summary, cover, updatedAt:Date.now()});
+    for (let i = 0; i < d.models; i++){
+      const name = `예시 모델 ${String.fromCharCode(65+i)}`;
+      const media = [];
+      for (let k = 0; k < 2; k++) media.push(await demoImage(d.colors[0], d.colors[1], `${d.name} ${name}`, `사진 ${k+1}`));
+      await dbPut('products', {
+        id:uid(), order:order++, groupId:gid, name, price:i===d.models-1?'가격 문의':`${((i+1)*5000000).toLocaleString('ko-KR')}원`,
+        summary:'한 줄 소개가 여기에 들어가요. 손님이 목록에서 먼저 보게 되는 문구예요.',
+        description:'자세한 설명이 여기에 들어가요.\n줄바꿈도 그대로 보여요.',
+        specs:[{k:'항목 1',v:'예시 내용'},{k:'항목 2',v:'예시 내용'}],
+        media, mediaTypes:media.map(() => 'image'), updatedAt:Date.now()
+      });
     }
-    await dbPut('products', {
-      id:uid(), order:i, name:names[i], category:cats[i], price:i===5?'가격 문의':`${((i+1)*350000).toLocaleString('ko-KR')}원`,
-      summary:'한 줄 소개가 여기에 들어가요. 손님이 목록에서 먼저 보게 되는 문구예요.',
-      description:'자세한 설명이 여기에 들어가요.\n줄바꿈도 그대로 보여요.',
-      specs:[{k:'크기',v:'120 × 60 × 75 cm'},{k:'색상',v:'내추럴 / 그레이'},{k:'소재',v:'원목'}],
-      media, mediaTypes:media.map(() => 'image'), updatedAt:Date.now()
-    });
   }
 }
 
@@ -862,6 +1030,7 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (!$('lightbox').hidden) $('lbClose').click();
   else if (!$('detail').hidden) closeDetail();
+  else if (S.group && $('admin').hidden && $('editor').hidden) goRoot();
 });
 </script>
 </body>
