@@ -1,6 +1,6 @@
 // 오프라인용: 앱 파일을 아이패드에 저장해두고, 인터넷이 없어도 저장본으로 열어줌.
 // 앱을 고친 뒤 다시 올릴 때는 아래 버전 숫자를 올려주세요 (예: v2 → v3).
-const CACHE = 'catalog-v1';
+const CACHE = 'catalog-v2';
 const ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

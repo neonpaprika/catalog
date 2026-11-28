@@ -721,19 +721,22 @@ function videoThumb(file){
    백업 파일 (.catalog) 만들기 / 되살리기
    구조: "CATALOG1" + [머리말 길이 4바이트] + [머리말 JSON] + [파일들을 순서대로]
    ========================================================= */
+async function buildBackup(){
+  const products = await dbAll('products'), media = await dbAll('media');
+  const meta = media.map(m => ({id:m.id, type:m.type, mime:m.mime, size:m.blob.size, thumbSize:m.thumb ? m.thumb.size : 0}));
+  const enc = new TextEncoder();
+  const header = enc.encode(JSON.stringify({v:1, created:new Date().toISOString(), settings:S.settings, products, media:meta}));
+  const len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, header.length);
+  const parts = [enc.encode('CATALOG1'), len, header];
+  media.forEach(m => { parts.push(m.blob); if (m.thumb) parts.push(m.thumb); });
+  return new Blob(parts, {type:'application/octet-stream'});
+}
 async function exportBackup(){
   busy(true, '백업 파일 만드는 중…');
   try {
-    const products = await dbAll('products'), media = await dbAll('media');
-    const meta = media.map(m => ({id:m.id, type:m.type, mime:m.mime, size:m.blob.size, thumbSize:m.thumb ? m.thumb.size : 0}));
-    const enc = new TextEncoder();
-    const header = enc.encode(JSON.stringify({v:1, created:new Date().toISOString(), settings:S.settings, products, media:meta}));
-    const len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, header.length);
-    const parts = [enc.encode('CATALOG1'), len, header];
-    media.forEach(m => { parts.push(m.blob); if (m.thumb) parts.push(m.thumb); });
     const d = new Date(), pad = n => String(n).padStart(2,'0');
     const name = `카탈로그백업_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}.catalog`;
-    const blob = new Blob(parts, {type:'application/octet-stream'});
+    const blob = await buildBackup();
     busy(false);
     const file = new File([blob], name, {type:'application/octet-stream'});
     if (navigator.canShare && navigator.canShare({files:[file]})){
@@ -750,29 +753,64 @@ async function exportBackup(){
 $('importInput').onchange = async e => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
-  if (!confirm('지금 있는 제품을 모두 지우고 백업 파일 내용으로 바꿀까요?')) return;
+  if (!confirm('지금 있는 제품을 백업 파일 내용으로 바꿀까요?\n(실패하면 지금 내용은 그대로 남아요)')) return;
   busy(true, '되살리는 중…');
   try {
-    const dec = new TextDecoder();
-    if (dec.decode(await f.slice(0,8).arrayBuffer()) !== 'CATALOG1') throw new Error('백업 파일이 아니에요');
-    const hl = new DataView(await f.slice(8,12).arrayBuffer()).getUint32(0);
-    const hdr = JSON.parse(dec.decode(await f.slice(12, 12+hl).arrayBuffer()));
-    await dbClear('media'); await dbClear('products');
-    let off = 12 + hl;
-    for (let i = 0; i < hdr.media.length; i++){
-      const m = hdr.media[i];
-      busy(true, `되살리는 중… (${i+1}/${hdr.media.length})`);
-      const blob = new Blob([await f.slice(off, off+m.size).arrayBuffer()], {type:m.mime}); off += m.size;
-      let thumb = null;
-      if (m.thumbSize){ thumb = new Blob([await f.slice(off, off+m.thumbSize).arrayBuffer()], {type:'image/jpeg'}); off += m.thumbSize; }
-      await dbPut('media', {id:m.id, type:m.type, mime:m.mime, blob, thumb});
-    }
-    for (const p of hdr.products) await dbPut('products', p);
-    S.settings = {...DEFAULT_SETTINGS, ...hdr.settings}; await saveSettings();
+    await importBackup(f, (i, n) => busy(true, `되살리는 중… (${i}/${n})`));
     await load(); renderHome(); openAdmin(); toast('백업에서 되살렸어요');
-  } catch(err){ console.error(err); toast('되살리지 못했어요: ' + err.message, 4000); }
+  } catch(err){ console.error(err); toast('되살리지 못했어요: ' + err.message + ' (지금 내용은 그대로예요)', 5000); }
   finally { busy(false); }
 };
+// 되살리기는 3단계: ① 파일 검사 ② 사진·영상 넣기 ③ 한 번에 바꾸기.
+// ①②에서 실패하면 지금 데이터는 손대지 않음. 큰 영상도 메모리에 통째로 올리지 않음.
+async function importBackup(f, progress){
+  const dec = new TextDecoder();
+  // ① 파일 검사 — 아무것도 지우기 전에
+  if (f.size < 12 || dec.decode(await f.slice(0,8).arrayBuffer()) !== 'CATALOG1') throw new Error('백업 파일이 아니에요');
+  const hl = new DataView(await f.slice(8,12).arrayBuffer()).getUint32(0);
+  if (12 + hl > f.size) throw new Error('백업 파일이 손상됐어요');
+  let hdr;
+  try { hdr = JSON.parse(dec.decode(await f.slice(12, 12+hl).arrayBuffer())); } catch(e){ throw new Error('백업 파일이 손상됐어요'); }
+  if (!Array.isArray(hdr.media) || !Array.isArray(hdr.products)) throw new Error('백업 파일이 손상됐어요');
+  const total = 12 + hl + hdr.media.reduce((a, m) => a + m.size + (m.thumbSize || 0), 0);
+  if (total !== f.size) throw new Error('백업 파일이 잘렸거나 손상됐어요');
+
+  // ② 사진·영상 넣기 — 기존 것은 지우지 않음
+  const oldIds = new Set((await dbAll('media')).map(m => m.id));
+  const written = [];
+  let off = 12 + hl;
+  try {
+    for (let i = 0; i < hdr.media.length; i++){
+      const m = hdr.media[i];
+      progress && progress(i+1, hdr.media.length);
+      const blob = f.slice(off, off + m.size, m.mime); off += m.size;
+      let thumb = null;
+      if (m.thumbSize){ thumb = f.slice(off, off + m.thumbSize, 'image/jpeg'); off += m.thumbSize; }
+      await dbPut('media', {id:m.id, type:m.type, mime:m.mime, blob, thumb});
+      written.push(m.id);
+    }
+  } catch(err){
+    // 새로 넣던 것만 치우고 원래 상태로
+    for (const id of written) if (!oldIds.has(id)) { try { await dbDel('media', id); } catch(e){} }
+    throw new Error('저장 공간이 부족하거나 파일을 읽지 못했어요');
+  }
+
+  // ③ 제품 목록·설정을 한 번에 바꾸고, 백업에 없는 옛 사진·영상 정리
+  const keep = new Set(hdr.media.map(m => m.id));
+  const settings = {...DEFAULT_SETTINGS, ...hdr.settings};
+  await new Promise((res, rej) => {
+    const tx = db.transaction(['products','media','kv'], 'readwrite');
+    tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('저장 실패'));
+    const ps = tx.objectStore('products');
+    ps.clear();
+    hdr.products.forEach(p => ps.put(p));
+    tx.objectStore('kv').put(settings, 'settings');
+    const ms = tx.objectStore('media');
+    oldIds.forEach(id => { if (!keep.has(id)) ms.delete(id); });
+  });
+  S.settings = settings;
+  try { if (navigator.storage?.persist) await navigator.storage.persist(); } catch(e){}
+}
 
 /* =========================================================
    예시 제품 (미리보기용)
